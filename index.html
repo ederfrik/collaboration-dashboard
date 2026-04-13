@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>My productivity dashboard</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #ffffff;
+    --bg2: #f5f4f0;
+    --bg3: #eeedea;
+    --text: #1a1a18;
+    --text2: #6b6b67;
+    --text3: #a0a09c;
+    --border: rgba(0,0,0,0.12);
+    --border2: rgba(0,0,0,0.22);
+    --radius: 8px;
+    --radius-lg: 12px;
+    --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1c1a;
+      --bg2: #272725;
+      --bg3: #323230;
+      --text: #f0efeb;
+      --text2: #9e9e9a;
+      --text3: #606060;
+      --border: rgba(255,255,255,0.1);
+      --border2: rgba(255,255,255,0.2);
+    }
+  }
+
+  body { font-family: var(--font); background: var(--bg3); color: var(--text); min-height: 100vh; }
+
+  .page { max-width: 780px; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+
+  .top-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 1.5rem; flex-wrap: wrap; gap: 10px; }
+  .top-bar h1 { font-size: 20px; font-weight: 500; }
+
+  .filter-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+  .tab { font-size: 12px; padding: 5px 13px; border-radius: 20px; border: 0.5px solid var(--border2); background: transparent; cursor: pointer; color: var(--text2); font-family: var(--font); transition: background 0.15s; }
+  .tab:hover { background: var(--bg2); }
+  .tab.active { background: var(--bg); border-color: var(--text3); color: var(--text); font-weight: 500; }
+
+  .stats { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 10px; margin-bottom: 1.5rem; }
+  .stat { background: var(--bg2); border-radius: var(--radius); padding: 12px 14px; }
+  .stat-label { font-size: 12px; color: var(--text2); margin-bottom: 4px; }
+  .stat-val { font-size: 22px; font-weight: 500; }
+
+  .projects { display: flex; flex-direction: column; gap: 12px; }
+
+  .project-card { background: var(--bg); border: 0.5px solid var(--border); border-radius: var(--radius-lg); padding: 1rem 1.25rem; }
+  .project-header { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 10px; }
+  .project-dots { display: flex; gap: 4px; flex-shrink: 0; margin-top: 3px; cursor: pointer; }
+  .project-dot { width: 10px; height: 10px; border-radius: 50%; }
+  .project-title-block { flex: 1; cursor: pointer; }
+  .project-name { font-size: 14px; font-weight: 500; margin-bottom: 5px; }
+  .tag-row { display: flex; gap: 5px; flex-wrap: wrap; }
+  .tag { font-size: 11px; padding: 2px 8px; border-radius: 10px; }
+  .project-pct { font-size: 12px; color: var(--text2); flex-shrink: 0; margin-top: 2px; }
+  .header-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+  .icon-btn { background: transparent; border: 0.5px solid transparent; border-radius: var(--radius); padding: 3px 9px; cursor: pointer; font-size: 12px; color: var(--text3); font-family: var(--font); transition: background 0.15s; }
+  .icon-btn:hover { background: var(--bg2); border-color: var(--border); color: var(--text2); }
+  .collapse-icon { font-size: 11px; color: var(--text3); cursor: pointer; user-select: none; }
+
+  .progress-bar-wrap { height: 4px; background: var(--bg2); border-radius: 2px; margin-bottom: 12px; }
+  .progress-bar-fill { height: 4px; border-radius: 2px; transition: width 0.3s; }
+
+  .edit-panel { background: var(--bg2); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .form-label { font-size: 12px; color: var(--text2); margin-bottom: 4px; }
+  .edit-panel input[type=text], .new-proj-form input[type=text] {
+    font-size: 13px; padding: 7px 10px; border-radius: var(--radius);
+    border: 0.5px solid var(--border2); background: var(--bg); color: var(--text);
+    width: 100%; font-family: var(--font); outline: none;
+  }
+  .edit-panel input[type=text]:focus, .new-proj-form input[type=text]:focus { border-color: var(--text3); }
+  .cat-picker { display: flex; gap: 6px; flex-wrap: wrap; }
+  .cat-pill { font-size: 12px; padding: 4px 12px; border-radius: 20px; border: 0.5px solid var(--border2); background: transparent; cursor: pointer; color: var(--text2); font-family: var(--font); }
+  .cat-pill.selected { font-weight: 500; }
+  .edit-actions { display: flex; gap: 8px; align-items: center; }
+  .btn { font-size: 12px; padding: 6px 14px; border-radius: var(--radius); border: 0.5px solid var(--border2); background: transparent; cursor: pointer; color: var(--text2); font-family: var(--font); transition: background 0.15s; }
+  .btn:hover { background: var(--bg3); }
+  .btn-save { border-color: #1D9E75; color: #085041; background: #E1F5EE; }
+  .btn-save:hover { background: #9FE1CB; }
+  .btn-danger { color: #A32D2D; border-color: #F09595; margin-left: auto; }
+  .btn-danger:hover { background: #FCEBEB; }
+
+  .tasks { display: flex; flex-direction: column; gap: 6px; }
+  .task-row { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: var(--radius); background: var(--bg2); }
+  .task-check { width: 16px; height: 16px; border-radius: 4px; border: 0.5px solid var(--border2); background: transparent; cursor: pointer; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
+  .task-check.done { background: #1D9E75; border-color: #1D9E75; }
+  .task-check.done::after { content: ''; display: block; width: 8px; height: 5px; border-left: 1.5px solid #fff; border-bottom: 1.5px solid #fff; transform: rotate(-45deg) translateY(-1px); }
+  .task-label { font-size: 13px; flex: 1; }
+  .task-label.done { text-decoration: line-through; color: var(--text3); }
+  .status-sel { font-size: 11px; padding: 2px 6px; border-radius: 10px; border: 0.5px solid var(--border); background: var(--bg); color: var(--text2); cursor: pointer; font-family: var(--font); }
+
+  .add-task-row { display: flex; gap: 8px; margin-top: 8px; }
+  .add-task-row input { flex: 1; font-size: 13px; padding: 6px 10px; border-radius: var(--radius); border: 0.5px solid var(--border2); background: var(--bg); color: var(--text); font-family: var(--font); outline: none; }
+  .add-task-row select { font-size: 12px; padding: 6px 8px; border-radius: var(--radius); border: 0.5px solid var(--border2); background: var(--bg); color: var(--text2); font-family: var(--font); }
+  .add-task-row button { font-size: 12px; padding: 6px 12px; border-radius: var(--radius); border: 0.5px solid var(--border2); background: transparent; cursor: pointer; color: var(--text2); font-family: var(--font); }
+  .add-task-row button:hover { background: var(--bg2); }
+
+  .add-project-btn { margin-top: 12px; width: 100%; font-size: 13px; padding: 11px; border-radius: var(--radius-lg); border: 0.5px dashed var(--border2); background: transparent; cursor: pointer; color: var(--text3); font-family: var(--font); transition: background 0.15s; }
+  .add-project-btn:hover { background: var(--bg2); color: var(--text2); }
+
+  .new-proj-form { background: var(--bg); border: 0.5px solid var(--border2); border-radius: var(--radius-lg); padding: 1rem 1.25rem; margin-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+
+  .saved-notice { font-size: 11px; color: var(--text3); text-align: right; margin-top: 1rem; }
+
+  @media (max-width: 500px) {
+    .stats { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="top-bar">
+    <h1 id="dash-title">All projects</h1>
+    <div class="filter-tabs" id="filter-tabs"></div>
+  </div>
+  <div class="stats">
+    <div class="stat"><div class="stat-label">Projects</div><div class="stat-val" id="s-projects">0</div></div>
+    <div class="stat"><div class="stat-label">Total tasks</div><div class="stat-val" id="s-total">0</div></div>
+    <div class="stat"><div class="stat-label">Done</div><div class="stat-val" id="s-done">0</div></div>
+    <div class="stat"><div class="stat-label">In progress</div><div class="stat-val" id="s-doing">0</div></div>
+  </div>
+  <div class="projects" id="projects-list"></div>
+  <button class="add-project-btn" onclick="toggleNewForm()">+ add project</button>
+  <div id="new-proj-form" style="display:none;">
+    <div class="new-proj-form">
+      <div><div class="form-label">Project name</div><input type="text" id="np-name" placeholder="e.g. Industry partnership with Aarhus" /></div>
+      <div><div class="form-label">Categories (select all that apply)</div><div class="cat-picker" id="np-cats"></div></div>
+      <div style="display:flex;gap:8px;">
+        <button class="btn btn-save" onclick="addProject()">Add project</button>
+        <button class="btn" onclick="toggleNewForm()">Cancel</button>
+      </div>
+    </div>
+  </div>
+  <div class="saved-notice" id="saved-notice"></div>
+</div>
+
+<script>
+const CATS = [
+  { key: 'student',    label: 'Student project',        bg: '#EEEDFE', text: '#3C3489', dot: '#7F77DD' },
+  { key: 'research',   label: 'Research collaboration', bg: '#E1F5EE', text: '#085041', dot: '#1D9E75' },
+  { key: 'incoming',   label: 'Incoming request',       bg: '#E6F1FB', text: '#0C447C', dot: '#378ADD' },
+  { key: 'outgoing',   label: 'Outgoing request',       bg: '#FAEEDA', text: '#633806', dot: '#EF9F27' },
+  { key: 'career',     label: 'Career',                 bg: '#FAECE7', text: '#712B13', dot: '#D85A30' },
+  { key: 'education',  label: 'Education',              bg: '#EAF3DE', text: '#27500A', dot: '#639922' },
+];
+const catMap = Object.fromEntries(CATS.map(c => [c.key, c]));
+
+const STORAGE_KEY = 'productivity_dashboard_v1';
+
+let activeFilter = 'all';
+let collapsed = {};
+let editing = {};
+let editState = {};
+let newCatSel = [];
+let nextPid = 1;
+
+let projects = [];
+
+function loadData() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const d = JSON.parse(raw);
+      projects = d.projects || [];
+      collapsed = d.collapsed || {};
+      nextPid = d.nextPid || (projects.length ? Math.max(...projects.map(p=>p.id)) + 1 : 1);
+      return;
+    }
+  } catch(e) {}
+  projects = [
+    { id: 1, name: 'Tech readiness assessment', cats: ['incoming', 'outgoing'],
+      tasks: [
+        { id: 1, label: 'Initial client meeting', status: 'done' },
+        { id: 2, label: 'Gather requirements', status: 'done' },
+        { id: 3, label: 'Write assessment report', status: 'doing' },
+        { id: 4, label: 'Present findings', status: 'todo' },
+      ]},
+    { id: 2, name: 'University–industry partnership', cats: ['research', 'outgoing'],
+      tasks: [
+        { id: 1, label: 'Map potential partner companies', status: 'done' },
+        { id: 2, label: 'Draft MOU template', status: 'doing' },
+        { id: 3, label: 'Set up intro meetings', status: 'todo' },
+        { id: 4, label: 'Agree on research scope', status: 'todo' },
+        { id: 5, label: 'Sign agreements', status: 'todo' },
+      ]},
+    { id: 3, name: 'Innovation workshop series', cats: ['education', 'student'],
+      tasks: [
+        { id: 1, label: 'Define workshop format', status: 'done' },
+        { id: 2, label: 'Book venue & dates', status: 'doing' },
+        { id: 3, label: 'Invite speakers', status: 'blocked' },
+        { id: 4, label: 'Prepare materials', status: 'todo' },
+      ]}
+  ];
+  nextPid = 4;
+}
+
+let saveTimer = null;
+function saveData() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ projects, collapsed, nextPid }));
+      const n = document.getElementById('saved-notice');
+      n.textContent = 'Saved ' + new Date().toLocaleTimeString();
+      setTimeout(() => { n.textContent = ''; }, 2500);
+    } catch(e) {}
+  }, 400);
+}
+
+function pct(tasks) {
+  if (!tasks.length) return 0;
+  return Math.round(tasks.filter(t => t.status === 'done').length / tasks.length * 100);
+}
+
+function buildFilterTabs() {
+  const tabs = document.getElementById('filter-tabs');
+  tabs.innerHTML = '';
+  const all = document.createElement('button');
+  all.className = 'tab active'; all.textContent = 'All';
+  all.onclick = function() { filterCat('all', this); };
+  tabs.appendChild(all);
+  CATS.forEach(c => {
+    const btn = document.createElement('button');
+    btn.className = 'tab'; btn.textContent = c.label;
+    btn.onclick = function() { filterCat(c.key, this); };
+    tabs.appendChild(btn);
+  });
+}
+
+function filterCat(key, btn) {
+  activeFilter = key;
+  document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('dash-title').textContent = key === 'all' ? 'All projects' : (catMap[key]?.label || key);
+  render();
+}
+
+function catPillsHTML(selectedKeys, prefix) {
+  return CATS.map(c => {
+    const sel = selectedKeys.includes(c.key);
+    const style = sel ? `background:${c.bg};color:${c.text};border-color:${c.dot};` : '';
+    return `<button class="cat-pill${sel?' selected':''}" style="${style}" onclick="toggleEditCat('${prefix}','${c.key}')">${c.label}</button>`;
+  }).join('');
+}
+
+function toggleEditCat(prefix, key) {
+  if (prefix === 'new') {
+    newCatSel = newCatSel.includes(key) ? newCatSel.filter(k=>k!==key) : [...newCatSel, key];
+    document.getElementById('np-cats').innerHTML = catPillsHTML(newCatSel, 'new');
+  } else {
+    const pid = parseInt(prefix);
+    if (!editState[pid]) return;
+    const cur = editState[pid].cats;
+    editState[pid].cats = cur.includes(key) ? cur.filter(k=>k!==key) : [...cur, key];
+    document.getElementById('edit-cats-'+pid).innerHTML = catPillsHTML(editState[pid].cats, String(pid));
+  }
+}
+
+function startEdit(pid) {
+  const p = projects.find(p=>p.id===pid);
+  editState[pid] = { name: p.name, cats: [...p.cats] };
+  editing[pid] = true;
+  collapsed[pid] = false;
+  render();
+}
+
+function saveEdit(pid) {
+  const p = projects.find(p=>p.id===pid);
+  const s = editState[pid];
+  if (s.name.trim()) p.name = s.name.trim();
+  p.cats = s.cats;
+  editing[pid] = false;
+  delete editState[pid];
+  saveData();
+  render();
+}
+
+function cancelEdit(pid) {
+  editing[pid] = false;
+  delete editState[pid];
+  render();
+}
+
+function deleteProject(pid) {
+  if (!confirm('Delete this project and all its tasks?')) return;
+  projects = projects.filter(p=>p.id!==pid);
+  delete editing[pid]; delete editState[pid]; delete collapsed[pid];
+  saveData();
+  render();
+}
+
+function render() {
+  const visible = activeFilter === 'all' ? projects : projects.filter(p=>p.cats.includes(activeFilter));
+  const allTasks = visible.flatMap(p=>p.tasks);
+  document.getElementById('s-projects').textContent = visible.length;
+  document.getElementById('s-total').textContent = allTasks.length;
+  document.getElementById('s-done').textContent = allTasks.filter(t=>t.status==='done').length;
+  document.getElementById('s-doing').textContent = allTasks.filter(t=>t.status==='doing').length;
+
+  const list = document.getElementById('projects-list');
+  list.innerHTML = '';
+
+  visible.forEach(p => {
+    const pc = pct(p.tasks);
+    const isOpen = !collapsed[p.id];
+    const isEditing = !!editing[p.id];
+    const mainColor = p.cats.length ? (catMap[p.cats[0]]?.dot || '#888') : '#888';
+    const dots = p.cats.map(k => catMap[k] ? `<div class="project-dot" style="background:${catMap[k].dot}"></div>` : '').join('') || '<div class="project-dot" style="background:var(--border2)"></div>';
+    const tags = p.cats.map(k => catMap[k] ? `<span class="tag" style="background:${catMap[k].bg};color:${catMap[k].text}">${catMap[k].label}</span>` : '').join('') || '<span style="font-size:11px;color:var(--text3)">No categories</span>';
+
+    const editPanelHTML = isEditing ? `
+      <div class="edit-panel">
+        <div><div class="form-label">Project name</div>
+          <input type="text" id="edit-name-${p.id}" value="${p.name.replace(/"/g,'&quot;')}" oninput="editState[${p.id}].name=this.value" />
+        </div>
+        <div><div class="form-label">Categories</div>
+          <div class="cat-picker" id="edit-cats-${p.id}">${catPillsHTML(editState[p.id].cats, String(p.id))}</div>
+        </div>
+        <div class="edit-actions">
+          <button class="btn btn-save" onclick="saveEdit(${p.id})">Save</button>
+          <button class="btn" onclick="cancelEdit(${p.id})">Cancel</button>
+          <button class="btn btn-danger" onclick="deleteProject(${p.id})">Delete project</button>
+        </div>
+      </div>` : '';
+
+    const tasksHTML = isOpen && !isEditing ? `
+      <div class="tasks">
+        ${p.tasks.map(t => `
+          <div class="task-row">
+            <div class="task-check ${t.status==='done'?'done':''}" onclick="toggleDone(${p.id},${t.id})"></div>
+            <span class="task-label ${t.status==='done'?'done':''}">${t.label}</span>
+            <select class="status-sel" onchange="changeStatus(${p.id},${t.id},this.value)">
+              <option value="todo" ${t.status==='todo'?'selected':''}>To do</option>
+              <option value="doing" ${t.status==='doing'?'selected':''}>In progress</option>
+              <option value="done" ${t.status==='done'?'selected':''}>Done</option>
+              <option value="blocked" ${t.status==='blocked'?'selected':''}>Blocked</option>
+            </select>
+          </div>`).join('')}
+        <div class="add-task-row">
+          <input placeholder="Add a task..." id="newtask-${p.id}" onkeydown="if(event.key==='Enter')addTask(${p.id})" />
+          <select id="newstatus-${p.id}">
+            <option value="todo">To do</option>
+            <option value="doing">In progress</option>
+          </select>
+          <button onclick="addTask(${p.id})">Add</button>
+        </div>
+      </div>` : '';
+
+    const card = document.createElement('div');
+    card.className = 'project-card';
+    card.innerHTML = `
+      <div class="project-header">
+        <div class="project-dots" onclick="toggleCollapse(${p.id})">${dots}</div>
+        <div class="project-title-block" onclick="toggleCollapse(${p.id})">
+          <div class="project-name">${p.name}</div>
+          <div class="tag-row">${tags}</div>
+        </div>
+        <span class="project-pct">${pc}%</span>
+        <div class="header-actions">
+          <button class="icon-btn" onclick="startEdit(${p.id})">Edit</button>
+          <span class="collapse-icon" onclick="toggleCollapse(${p.id})">${isOpen?'▲':'▼'}</span>
+        </div>
+      </div>
+      <div class="progress-bar-wrap"><div class="progress-bar-fill" style="width:${pc}%;background:${mainColor}"></div></div>
+      ${editPanelHTML}
+      ${tasksHTML}
+    `;
+    list.appendChild(card);
+  });
+
+  document.getElementById('np-cats').innerHTML = catPillsHTML(newCatSel, 'new');
+}
+
+function toggleNewForm() {
+  const f = document.getElementById('new-proj-form');
+  const open = f.style.display !== 'none';
+  f.style.display = open ? 'none' : 'block';
+  if (!open) { newCatSel = []; render(); }
+}
+
+function addProject() {
+  const name = document.getElementById('np-name').value.trim();
+  if (!name) return;
+  projects.push({ id: nextPid++, name, cats: [...newCatSel], tasks: [] });
+  document.getElementById('np-name').value = '';
+  newCatSel = [];
+  document.getElementById('new-proj-form').style.display = 'none';
+  saveData();
+  render();
+}
+
+function toggleCollapse(id) {
+  collapsed[id] = !collapsed[id];
+  saveData();
+  render();
+}
+
+function toggleDone(pid, tid) {
+  const t = projects.find(p=>p.id===pid).tasks.find(t=>t.id===tid);
+  t.status = t.status === 'done' ? 'todo' : 'done';
+  saveData();
+  render();
+}
+
+function changeStatus(pid, tid, val) {
+  projects.find(p=>p.id===pid).tasks.find(t=>t.id===tid).status = val;
+  saveData();
+  render();
+}
+
+function addTask(pid) {
+  const inp = document.getElementById('newtask-'+pid);
+  const sel = document.getElementById('newstatus-'+pid);
+  const label = inp.value.trim();
+  if (!label) return;
+  const p = projects.find(p=>p.id===pid);
+  p.tasks.push({ id: p.tasks.length ? Math.max(...p.tasks.map(t=>t.id))+1 : 1, label, status: sel.value });
+  inp.value = '';
+  saveData();
+  render();
+}
+
+loadData();
+buildFilterTabs();
+render();
+</script>
+</body>
+</html>
