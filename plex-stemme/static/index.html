@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Fjernsyn</title>
+<style>
+  :root { --bg:#101418; --fg:#f4f1ea; --dim:#9aa3ad; --ok:#4cc38a; --lyt:#3b82f6; --fejl:#f2994a; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html, body { height:100%; }
+  body {
+    background:var(--bg); color:var(--fg);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:5vh; padding:5vh 6vw; text-align:center; cursor:pointer; user-select:none;
+  }
+  #cirkel {
+    width:min(38vw, 38vh); height:min(38vw, 38vh); border-radius:50%;
+    background:var(--dim); display:grid; place-items:center;
+    transition: background .3s, transform .3s;
+  }
+  #cirkel svg { width:45%; height:45%; fill:var(--bg); }
+  body.lytter #cirkel { background:var(--lyt); animation: puls 2.4s ease-in-out infinite; }
+  body.hoerer #cirkel { background:var(--lyt); transform:scale(1.08); animation:none; }
+  body.ok #cirkel { background:var(--ok); animation:none; }
+  body.fejl #cirkel { background:var(--fejl); animation:none; }
+  @keyframes puls { 0%,100% { transform:scale(1); } 50% { transform:scale(1.05); } }
+  #status { font-size:clamp(2.2rem, 7vw, 5.5rem); font-weight:700; line-height:1.15; max-width:22ch; }
+  #hjaelp { font-size:clamp(1.3rem, 3.2vw, 2.4rem); color:var(--dim); line-height:1.35; min-height:2.8em; max-width:30ch; }
+  @media (prefers-reduced-motion: reduce) { body.lytter #cirkel { animation:none; } }
+</style>
+</head>
+<body class="hvile">
+  <div id="cirkel" aria-hidden="true">
+    <svg viewBox="0 0 24 24"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 1 0-7 0v6A3.5 3.5 0 0 0 12 15Zm6.5-3.5a1 1 0 1 0-2 0 4.5 4.5 0 0 1-9 0 1 1 0 1 0-2 0 6.5 6.5 0 0 0 5.5 6.42V20H8.5a1 1 0 1 0 0 2h7a1 1 0 1 0 0-2H13v-2.08a6.5 6.5 0 0 0 5.5-6.42Z"/></svg>
+  </div>
+  <div id="status" role="status" aria-live="polite">Tryk her for at starte</div>
+  <div id="hjaelp">Sig fx „Jeg vil gerne se Matador“</div>
+
+<script>
+const statusEl = document.getElementById('status');
+const hjaelpEl = document.getElementById('hjaelp');
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const STANDARD_HJAELP = 'Sig fx „Jeg vil gerne se Matador“';
+
+let genkender = null, aktiv = false, taler = false, travl = false, nulstilTimer = null;
+let vaekkeord = '';
+
+function vis(tilstand, status, hjaelp) {
+  document.body.className = tilstand;
+  statusEl.textContent = status;
+  if (hjaelp !== undefined) hjaelpEl.textContent = hjaelp;
+}
+
+function lytteTilstand() {
+  vis('lytter', 'Jeg lytter …', vaekkeord ? `Sig „${vaekkeord}“ og derefter fx „vis Matador“` : STANDARD_HJAELP);
+}
+
+function sig(tekst) {
+  return new Promise(ok => {
+    if (!('speechSynthesis' in window)) return ok();
+    const u = new SpeechSynthesisUtterance(tekst);
+    u.lang = 'da-DK'; u.rate = 0.95;
+    const stemme = speechSynthesis.getVoices().find(v => v.lang && v.lang.startsWith('da'));
+    if (stemme) u.voice = stemme;
+    taler = true;
+    try { genkender && genkender.abort(); } catch (e) {}
+    const faerdig = () => { taler = false; ok(); };
+    u.onend = faerdig; u.onerror = faerdig;
+    speechSynthesis.cancel();
+    speechSynthesis.speak(u);
+    setTimeout(() => { if (taler) faerdig(); }, 8000);
+  });
+}
+
+async function udfoer(tekst) {
+  travl = true;
+  vis('hoerer', tekst, 'Et øjeblik …');
+  let svar;
+  try {
+    const r = await fetch('api/kommando', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tekst })
+    });
+    svar = await r.json();
+  } catch (e) {
+    svar = { ok: false, handling: 'fejl', besked: 'Der er ingen forbindelse' };
+  }
+  travl = false;
+  if (svar.handling === 'ingen') { lytteTilstand(); return; }
+
+  vis(svar.ok ? 'ok' : 'fejl', svar.besked, svar.ok ? '' : 'Prøv at sige titlen igen');
+  await sig(svar.besked);
+  clearTimeout(nulstilTimer);
+  nulstilTimer = setTimeout(lytteTilstand, svar.ok ? 6000 : 4000);
+}
+
+function startLytning() {
+  if (!SR) {
+    vis('fejl', 'Brug Google Chrome', 'Denne browser kan ikke høre tale.');
+    return;
+  }
+  if (aktiv) return;
+  aktiv = true;
+  genkender = new SR();
+  genkender.lang = 'da-DK';
+  genkender.continuous = true;
+  genkender.interimResults = true;
+  genkender.maxAlternatives = 1;
+
+  genkender.onresult = e => {
+    if (taler || travl) return;
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const tekst = e.results[i][0].transcript.trim();
+      if (!tekst) continue;
+      if (e.results[i].isFinal) {
+        udfoer(tekst);
+      } else {
+        clearTimeout(nulstilTimer);
+        vis('hoerer', tekst);
+      }
+    }
+  };
+  genkender.onerror = e => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+      aktiv = false;
+      vis('fejl', 'Mikrofonen er slået fra', 'Giv siden lov til at bruge mikrofonen, og tryk her.');
+    }
+  };
+  // Chrome stopper af sig selv efter et stykke tid; start igen med det samme.
+  genkender.onend = () => {
+    if (!aktiv) return;
+    setTimeout(() => { try { genkender.start(); } catch (e) {} }, taler ? 400 : 150);
+  };
+  try { genkender.start(); lytteTilstand(); } catch (e) { aktiv = false; }
+}
+
+// Hold skærmen tændt
+async function holdVaagen() {
+  try { if ('wakeLock' in navigator) await navigator.wakeLock.request('screen'); } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) holdVaagen(); });
+
+document.body.addEventListener('click', () => {
+  holdVaagen();
+  if (!aktiv) startLytning();
+  else if (!taler && !travl) lytteTilstand();
+});
+
+// Prøv at starte af sig selv (virker når mikrofonen allerede er tilladt)
+fetch('api/status').then(r => r.json()).then(s => {
+  vaekkeord = s.vaekkeord || '';
+  if (!s.ok) vis('fejl', 'Ingen forbindelse til Plex', 'Tjek at Plex-serveren er tændt.');
+}).catch(() => {});
+if (navigator.permissions) {
+  navigator.permissions.query({ name: 'microphone' }).then(p => {
+    if (p.state === 'granted') { startLytning(); holdVaagen(); }
+  }).catch(() => {});
+}
+</script>
+</body>
+</html>
