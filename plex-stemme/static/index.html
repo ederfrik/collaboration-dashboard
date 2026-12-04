@@ -30,6 +30,17 @@
   #status { font-size:clamp(2.2rem, 7vw, 5.5rem); font-weight:700; line-height:1.15; max-width:22ch; }
   #hjaelp { font-size:clamp(1.3rem, 3.2vw, 2.4rem); color:var(--dim); line-height:1.35; min-height:2.8em; max-width:30ch; }
   @media (prefers-reduced-motion: reduce) { body.lytter #cirkel { animation:none; } }
+
+  /* Video fylder hele skærmen, når der spilles */
+  #video { position:fixed; inset:0; width:100vw; height:100vh; background:#000; object-fit:contain; display:none; z-index:1; }
+  html.video #video { display:block; }
+  #besked {
+    position:fixed; left:50%; bottom:6vh; transform:translateX(-50%); z-index:2;
+    background:rgba(0,0,0,.75); color:var(--fg); border-radius:1.2rem;
+    padding:1.2rem 2.4rem; font-size:clamp(1.8rem, 4.5vw, 3.6rem); font-weight:700;
+    opacity:0; transition:opacity .4s; pointer-events:none; width:max-content; max-width:90vw;
+  }
+  #besked.vis { opacity:1; }
 </style>
 </head>
 <body class="hvile">
@@ -38,15 +49,21 @@
   </div>
   <div id="status" role="status" aria-live="polite">Tryk her for at starte</div>
   <div id="hjaelp">Sig fx „Jeg vil gerne se Matador“</div>
+  <video id="video" playsinline></video>
+  <div id="besked" aria-live="polite"></div>
 
+<script src="static/hls.min.js"></script>
 <script>
 const statusEl = document.getElementById('status');
 const hjaelpEl = document.getElementById('hjaelp');
+const video = document.getElementById('video');
+const beskedEl = document.getElementById('besked');
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 const STANDARD_HJAELP = 'Sig fx „Jeg vil gerne se Matador“';
 
-let genkender = null, aktiv = false, taler = false, travl = false, nulstilTimer = null;
+let genkender = null, aktiv = false, taler = false, travl = false, nulstilTimer = null, beskedTimer = null;
 let vaekkeord = '';
+let hls = null, nu = null, fremdriftTimer = null;   // nu = det der spiller lige nu
 
 function vis(tilstand, status, hjaelp) {
   document.body.className = tilstand;
@@ -56,6 +73,13 @@ function vis(tilstand, status, hjaelp) {
 
 function lytteTilstand() {
   vis('lytter', 'Jeg lytter …', vaekkeord ? `Sig „${vaekkeord}“ og derefter fx „vis Matador“` : STANDARD_HJAELP);
+}
+
+function visBesked(tekst, ms = 4000) {
+  beskedEl.textContent = tekst;
+  beskedEl.classList.add('vis');
+  clearTimeout(beskedTimer);
+  beskedTimer = setTimeout(() => beskedEl.classList.remove('vis'), ms);
 }
 
 function sig(tekst) {
@@ -75,9 +99,74 @@ function sig(tekst) {
   });
 }
 
+// ---------- Afspilning på skærmen ----------
+function tidMs() {
+  if (!nu) return 0;
+  // Plex' strøm starter enten ved 0 eller ved starttidspunktet; tag højde for begge
+  const t = video.currentTime;
+  const base = (nu.start && t < nu.start - 30) ? nu.start : 0;
+  return Math.round((base + t) * 1000);
+}
+
+function meldFremdrift(tilstand) {
+  if (!nu) return;
+  const data = JSON.stringify({ noegle: nu.noegle, session: nu.session, tid_ms: tidMs(), tilstand });
+  if (tilstand === 'stopped' && navigator.sendBeacon) {
+    navigator.sendBeacon('api/fremdrift', new Blob([data], { type: 'application/json' }));
+  } else {
+    fetch('api/fremdrift', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: data }).catch(() => {});
+  }
+}
+
+function stopVideo() {
+  if (!nu) return;
+  meldFremdrift('stopped');
+  clearInterval(fremdriftTimer);
+  if (hls) { hls.destroy(); hls = null; }
+  video.pause();
+  video.removeAttribute('src');
+  video.load();
+  nu = null;
+  document.documentElement.classList.remove('video');
+  lytteTilstand();
+}
+
+function startVideo(stream, titel) {
+  stopVideo();
+  nu = { ...stream, titel };
+  document.documentElement.classList.add('video');
+  if (window.Hls && Hls.isSupported()) {
+    hls = new Hls({ maxBufferLength: 60 });
+    hls.loadSource(stream.url);
+    hls.attachMedia(video);
+    hls.on(Hls.Events.ERROR, (_, d) => {
+      if (!d.fatal) return;
+      if (d.type === Hls.ErrorTypes.NETWORK_ERROR) { hls.startLoad(); return; }
+      if (d.type === Hls.ErrorTypes.MEDIA_ERROR) { hls.recoverMediaError(); return; }
+      fejlVideo();
+    });
+  } else {
+    video.src = stream.url;
+  }
+  video.play().catch(() => visBesked('Tryk på skærmen for at starte', 10000));
+  clearInterval(fremdriftTimer);
+  fremdriftTimer = setInterval(() => { if (!video.paused) meldFremdrift('playing'); }, 10000);
+}
+
+function fejlVideo() {
+  stopVideo();
+  vis('fejl', 'Det kunne ikke afspilles', 'Prøv igen om lidt');
+  sig('Det kunne ikke afspilles');
+}
+
+video.addEventListener('ended', () => { stopVideo(); });
+video.addEventListener('pause', () => { if (nu) meldFremdrift('paused'); });
+window.addEventListener('pagehide', () => meldFremdrift('stopped'));
+
+// ---------- Kommandoer ----------
 async function udfoer(tekst) {
   travl = true;
-  vis('hoerer', tekst, 'Et øjeblik …');
+  if (!nu) vis('hoerer', tekst, 'Et øjeblik …');
   let svar;
   try {
     const r = await fetch('api/kommando', {
@@ -89,12 +178,27 @@ async function udfoer(tekst) {
     svar = { ok: false, handling: 'fejl', besked: 'Der er ingen forbindelse' };
   }
   travl = false;
-  if (svar.handling === 'ingen') { lytteTilstand(); return; }
+  if (svar.handling === 'ingen') { if (!nu) lytteTilstand(); return; }
 
+  // Styring af det der spiller på skærmen
+  if (nu && ['stop', 'pause', 'fortsæt'].includes(svar.handling)) {
+    if (svar.handling === 'stop') stopVideo();
+    if (svar.handling === 'pause') { video.pause(); visBesked('Pause – sig „fortsæt“', 600000); }
+    if (svar.handling === 'fortsæt') { video.play(); visBesked('Fortsætter', 2000); }
+    return;
+  }
+
+  if (nu && !svar.ok) { visBesked(svar.besked); return; }  // ikke fundet: lad filmen køre videre
+  if (nu) video.pause();
   vis(svar.ok ? 'ok' : 'fejl', svar.besked, svar.ok ? '' : 'Prøv at sige titlen igen');
   await sig(svar.besked);
+  if (svar.stream) {
+    startVideo(svar.stream, svar.besked);
+    visBesked(svar.besked.replace(/^Starter /, ''), 5000);
+    return;
+  }
   clearTimeout(nulstilTimer);
-  nulstilTimer = setTimeout(lytteTilstand, svar.ok ? 6000 : 4000);
+  nulstilTimer = setTimeout(() => { if (!nu) lytteTilstand(); }, svar.ok ? 6000 : 4000);
 }
 
 function startLytning() {
@@ -117,7 +221,7 @@ function startLytning() {
       if (!tekst) continue;
       if (e.results[i].isFinal) {
         udfoer(tekst);
-      } else {
+      } else if (!nu) {
         clearTimeout(nulstilTimer);
         vis('hoerer', tekst);
       }
@@ -143,17 +247,24 @@ async function holdVaagen() {
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) holdVaagen(); });
 
-document.body.addEventListener('click', () => {
+document.addEventListener('click', () => {
   holdVaagen();
+  if (nu && video.paused) { video.play(); beskedEl.classList.remove('vis'); return; }
   if (!aktiv) startLytning();
-  else if (!taler && !travl) lytteTilstand();
+  else if (!taler && !travl && !nu) lytteTilstand();
 });
 
 // Prøv at starte af sig selv (virker når mikrofonen allerede er tilladt)
-fetch('api/status').then(r => r.json()).then(s => {
-  vaekkeord = s.vaekkeord || '';
-  if (!s.ok) vis('fejl', 'Ingen forbindelse til Plex', 'Tjek at Plex-serveren er tændt.');
-}).catch(() => {});
+function hentStatus(forsoeg = 0) {
+  fetch('api/status').then(r => r.json()).then(s => {
+    vaekkeord = s.vaekkeord || '';
+    if (!s.ok) {
+      vis('fejl', 'Ingen forbindelse til Plex', 'Tjek internettet. Jeg prøver igen af mig selv.');
+      setTimeout(() => hentStatus(forsoeg + 1), 30000);
+    } else if (aktiv && !nu) lytteTilstand();
+  }).catch(() => setTimeout(() => hentStatus(forsoeg + 1), 10000));
+}
+hentStatus();
 if (navigator.permissions) {
   navigator.permissions.query({ name: 'microphone' }).then(p => {
     if (p.state === 'granted') { startLytning(); holdVaagen(); }

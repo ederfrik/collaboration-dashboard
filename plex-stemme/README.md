@@ -1,43 +1,102 @@
 # Plex med stemmen
 
-En meget enkel skærm, der lytter hele tiden. Man siger hvad man vil se, og det starter på fjernsynet med det samme, uden spørgsmål.
+Et fjernsyn, man kun styrer med stemmen. Man siger hvad man vil se, og det starter med det samme, uden spørgsmål.
 
-> „Jeg vil gerne se Matador“ · „Vis Det forsømte forår“ · „Matador sæson 2 afsnit 3“ · „Stop“ · „Pause“ · „Fortsæt“
+> „Jeg vil gerne se Matador“ · „Vis Det forsømte forår“ · „Matador sæson 2 afsnit 3“ · „Pause“ · „Fortsæt“ · „Stop“
 
-## Sådan virker det
+## Hardware hos din mor
 
-- **Film** starter, hvor man slap (eller fra begyndelsen).
-- **Serier** starter næste afsnit, man ikke har set. Siger man sæson og afsnit, starter netop det.
-- Titlen behøver ikke være helt præcis. Appen vælger den titel, der passer bedst, og stiller ikke spørgsmål.
-- Appen siger kort, hvad den starter („Starter Matador, sæson 1, afsnit 4“).
-- Almindelig snak i stuen ignoreres: uden ord som „se“, „vis“ eller „afspil“ reagerer appen kun, hvis man siger en titel alene.
-- Hvis fjernsynets lyd får appen til at reagere ved en fejl, kan man sætte et vækkeord (`VAEKKEORD=fjernsyn`), så man siger „Fjernsyn, vis Matador“.
-
-## Det skal du bruge
-
-- En Plex Media Server og en Plex-afspiller, der kan fjernstyres (fx Plex-appen på fjernsynet, en Apple TV, NVIDIA Shield eller Plex HTPC). I Plex-appen skal fjernstyring/„Advertise as player“ være slået til, hvis den har indstillingen.
-- En computer på samme netværk, der kører serveren (fx en Raspberry Pi eller den maskine Plex kører på), med Python 3.10 eller nyere.
-- En tablet eller skærm med **Google Chrome** og mikrofon, som brugeren taler til. Chrome bruger Googles danske talegenkendelse, og det kræver internet.
-
-## Opsætning
-
-```bash
-cd plex-stemme
-python3 -m venv .venv && . .venv/bin/activate
-pip install -r requirements.txt
-cp .env.eksempel .env      # udfyld PLEX_URL og PLEX_TOKEN
-python server.py --spillere  # viser navnene på afspillerne; skriv det rigtige i PLEX_PLAYER
-python server.py
+```
+                       internet
+   [ Din Plex-server ] ─────────────── [ Router hos mor ]
+     (hjemme hos dig)                          │ (kabel eller wifi)
+                                               │
+                    ┌──────────────────────────┴───┐
+                    │  Mini-PC med Windows          │──── HDMI ────▶ [ Mors fjernsyn ]
+                    │  (Chrome i fuld skærm         │                 (lyden kommer
+                    │   + denne app)                │                  fra fjernsynet)
+                    └──────────────┬───────────────┘
+                                   │ USB
+                         [ USB-mikrofon ved mors stol ]
 ```
 
-Plex-token: se Plex' egen vejledning „Finding an authentication token / X-Plex-Token“.
+| Del | Hvad | Ca. pris |
+|---|---|---|
+| **Mini-PC** | En lille Windows 11-computer med Intel N100/N150, 8 GB RAM eller mere og HDMI-udgang (fx Beelink, GMKtec eller Minisforum). Den kører alt: appen, Chrome og afspilningen. | 1.200–2.000 kr |
+| **USB-mikrofon** | En mikrofon der hører hele rummet, fx en konferencehøjttaler (Jabra Speak 410/510 eller lignende) eller en USB-„grænseflademikrofon“. Placér den **ved din mors stol, væk fra fjernsynets højttalere**. | 300–900 kr |
+| **HDMI-kabel** | Følger som regel med mini-PC'en. | – |
+| **Fjernsyn** | Ethvert fjernsyn med en HDMI-indgang. Det behøver ikke at være et smart-tv. | – |
+| **Internet hos mor** | Mindst 15 Mbit/s download, og helst kabel til mini-PC'en. | – |
 
-Åbn derefter siden i Chrome:
+Til selve opsætningen skal du også bruge et tastatur og en mus. Du kan tage dem med igen bagefter.
 
-- På samme maskine: `http://localhost:8080`
-- Fra en tablet: sæt `HTTPS=1` i `.env` og åbn `https://<serverens-ip>:8080`. Godkend advarslen om certifikatet én gang, og giv lov til mikrofonen.
+**Hvorfor ikke en Google TV-boks, en Chromecast eller Plex-appen på fjernsynet?** Plex' apps på Android TV og Google TV, og Plex' nye app, kan ikke fjernstyres af andre programmer. Derfor afspiller denne løsning selv videoen. **Hvorfor ikke en Raspberry Pi?** Talegenkendelsen kræver Google Chrome, og det findes ikke til Raspberry Pi (kun Chromium, som ikke kan genkende tale).
 
-Tryk én gang på skærmen første gang. Derefter lytter den af sig selv, også efter genstart, og holder skærmen tændt. Tip: læg siden på tablettens hjemmeskærm og brug fuld skærm/„skærmfastgørelse“, så den ikke kan lukkes ved en fejl.
+### Krav på din side
+- **Upload-hastighed hjemme hos dig:** mindst 10 Mbit/s pr. film, der ses samtidig. Hvis billedet hakker, så sæt `MAKS_KBPS` lavere.
+- **Fjernadgang** skal være slået til på Plex-serveren (Indstillinger → Remote Access).
+- **Plex Pass:** Plex kræver nu Plex Pass eller „Remote Watch Pass“ for at streame uden for hjemmet. Et Plex Pass på din konto er det sikre valg. Tjek Plex' aktuelle regler, de har ændret sig flere gange.
+
+### Hvad oplever din mor?
+1. Hun tænder fjernsynet med sin almindelige fjernbetjening. Fjernsynet skal stå på den HDMI-indgang, mini-PC'en sidder i. De fleste fjernsyn husker den sidste indgang.
+2. Skærmen viser en stor mikrofon og „Jeg lytter …“.
+3. Hun siger „Jeg vil gerne se Matador“. Appen siger „Starter Matador, sæson 1, afsnit 4“, og så spiller det.
+4. „Pause“, „Fortsæt“ og „Stop“ virker undervejs. Efter „stop“, eller når filmen er slut, er hun tilbage ved mikrofonen.
+
+Mini-PC'en er tændt hele tiden. Hvis den genstarter, fx ved strømsvigt eller Windows-opdatering, starter alt af sig selv igen.
+
+## Opsætning (gøres én gang, af dig)
+
+### 1. Windows på mini-PC'en
+1. Opret en lokal bruger, fx „Mor“.
+2. **Automatisk login:** Tryk Win+R, skriv `netplwiz`, og fjern fluebenet „Brugerne skal angive et brugernavn …“.
+3. **Aldrig dvale:** Indstillinger → System → Strøm → Skærm og dvale: sæt alt til „Aldrig“.
+4. **Start efter strømsvigt:** I BIOS skal „Restore on AC power loss“ sættes til „Power On“, hvis indstillingen findes.
+5. **Windows-opdateringer:** Indstillinger → Windows Update → Avancerede indstillinger → „Aktive timer“, fx 8–24.
+6. **Lyd:** Højreklik på højttaler-ikonet og vælg fjernsynet (HDMI) som afspilningsenhed og USB-mikrofonen som optageenhed.
+
+### 2. Installér programmerne
+1. Installér [Google Chrome](https://www.google.com/chrome/).
+2. Installér [Python 3.12+](https://www.python.org/downloads/). Sæt flueben i „Add python.exe to PATH“.
+3. Hent denne mappe (`plex-stemme`) til fx `C:\plex-stemme`, og åbn en kommandoprompt dér:
+
+```bat
+cd C:\plex-stemme
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+copy .env.eksempel .env
+notepad .env
+```
+
+### 3. Find din Plex-token og indstil `.env`
+- **PLEX_TOKEN:** Åbn app.plex.tv i en browser, og log ind. Åbn en vilkårlig film → „…“ → *Get Info* → *View XML*. Adressen, der åbner, slutter med `X-Plex-Token=…`. Kopiér værdien.
+- **PLEX_SERVER:** Navnet på din server, som det står i Plex.
+
+Tjek at forbindelsen virker:
+
+```bat
+.venv\Scripts\python server.py --tjek
+```
+
+Det skal skrive `OK: forbundet til '…' med … film og serier`.
+
+### 4. Automatisk start
+1. Dobbeltklik på `start-fjernsyn.bat`. Chrome åbner i fuld skærm med mikrofonen.
+2. Sig „vis“ og en titel. Den spiller nu.
+3. Tryk Win+R, skriv `shell:startup`, og læg en **genvej** til `start-fjernsyn.bat` i den mappe, der åbner.
+4. Genstart, og tjek at det hele kommer op af sig selv.
+
+Fuld skærm afsluttes med Alt+F4, hvis du skal ind og rette noget.
+
+### Fejlfinding
+- **Den reagerer på fjernsynets lyd.** Flyt mikrofonen tættere på din mor og væk fra fjernsynet. Hjælper det ikke, så sæt `VAEKKEORD=fjernsyn` i `.env`. Så siger hun „Fjernsyn, vis Matador“.
+- **Den hører ikke din mor.** Tjek at USB-mikrofonen er valgt som standard-optageenhed i Windows.
+- **Billedet hakker.** Sæt `MAKS_KBPS=4000` i `.env`.
+- **Den finder den forkerte titel.** Titlen matches mod navnene i Plex. Ret evt. titlen i Plex, eller sig den lidt mere præcist.
+- **Logbog:** Kør `.venv\Scripts\python server.py` i en kommandoprompt i stedet for bat-filen. Så kan du se, hvad den hører, og hvad den finder.
+
+## Avanceret: fjernstyr en Plex-app i stedet
+Har man en Plex-afspiller, der kan fjernstyres (fx Plex HTPC eller en ældre Plex-app med „Advertise as player“), kan man sætte `PLEX_PLAYER=<navn>` i `.env`. Så starter appen afspilningen dér i stedet for på sin egen skærm. `python server.py --tjek` viser, hvilke afspillere Plex kan fjernstyre.
 
 ## Test
 
