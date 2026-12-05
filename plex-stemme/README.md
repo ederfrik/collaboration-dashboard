@@ -88,6 +88,31 @@ Det skal skrive `OK: forbundet til '…' med … film og serier`.
 
 Fuld skærm afsluttes med Alt+F4, hvis du skal ind og rette noget.
 
+### Bruge en gammel Intel MacBook Air i stedet for en mini-PC
+Det virker fint. Forskellen fra Windows-opsætningen:
+
+- **Kabel til fjernsynet:** MacBook Air 2010–2017 bruger et *Mini DisplayPort/Thunderbolt → HDMI*-kabel, og 2018–2020 bruger *USB-C → HDMI*. Lyden går også gennem kablet.
+- **macOS-version:** Helst macOS 12 Monterey eller nyere, så Chrome stadig får opdateringer. Det kan MacBook Air fra 2015 og senere.
+- **Låget:** En Mac går i dvale, når låget lukkes, medmindre der er tilsluttet strøm, tastatur og mus. Det nemmeste er at lade låget stå åbent med skærmens lysstyrke helt nede og sætte Mac'en væk.
+- **Mikrofon:** Den indbyggede mikrofon sidder ved fjernsynet, og det er for langt væk fra din mor. Brug stadig en USB-mikrofon ved hendes stol (USB-C-modeller skal bruge en adapter).
+- **Strøm og batteri:** Mac'en er altid på strøm. Slå „Optimeret batteriopladning“ til, så batteriet ikke slides unødigt.
+
+Opsætning:
+1. Installér Google Chrome og [Python 3.12+](https://www.python.org/downloads/macos/).
+2. Læg mappen i fx `~/plex-stemme`, og åbn Terminal:
+   ```bash
+   cd ~/plex-stemme
+   python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+   cp .env.eksempel .env && open -e .env      # udfyld som beskrevet i trin 3
+   .venv/bin/python server.py --tjek
+   ```
+3. **Automatisk login:** Systemindstillinger → Brugere og grupper → „Log automatisk ind som“. Det kræver, at FileVault er slået fra.
+4. **Aldrig dvale og start efter strømsvigt:** Systemindstillinger → Batteri/Energi → „Undgå automatisk dvale, når skærmen er slukket“ og „Start automatisk efter strømsvigt“. Navnene varierer lidt mellem macOS-versioner.
+5. Dobbeltklik på `start-fjernsyn-mac.command`. Giv Chrome lov til at bruge mikrofonen, når macOS spørger.
+6. Læg `start-fjernsyn-mac.command` ind under Systemindstillinger → Generelt → Log ind-emner.
+
+Fuld skærm afsluttes med Cmd+Q.
+
 ### Fejlfinding
 - **Den reagerer på fjernsynets lyd.** Flyt mikrofonen tættere på din mor og væk fra fjernsynet. Hjælper det ikke, så sæt `VAEKKEORD=fjernsyn` i `.env`. Så siger hun „Fjernsyn, vis Matador“.
 - **Den hører ikke din mor.** Tjek at USB-mikrofonen er valgt som standard-optageenhed i Windows.
